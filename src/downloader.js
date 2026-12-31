@@ -1,8 +1,3 @@
-const { spawn } = require("node:child_process");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-
 const SUPPORTED_HOSTS = [
   "youtube.com", "youtu.be", "m.youtube.com",
   "tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
@@ -14,7 +9,6 @@ const SUPPORTED_HOSTS = [
 function findSupportedVideoUrl(text) {
   const match = String(text || "").match(/https?:\/\/[^\s<>]+/i);
   if (!match) return null;
-
   const candidate = match[0].replace(/[),.!?\]}]+$/g, "");
   try {
     const parsed = new URL(candidate);
@@ -27,74 +21,37 @@ function findSupportedVideoUrl(text) {
   }
 }
 
-function runYtDlp(url, outputDir) {
-  return new Promise((resolve, reject) => {
-    const args = [
-      "-m", "yt_dlp",
-      "--no-playlist",
-      "--no-warnings",
-      "--newline",
-      "--max-filesize", "45M",
-      "-f", "bv*+ba/b",
-      "--merge-output-format", "mp4",
-      "--print", "after_move:filepath",
-      "-o", path.join(outputDir, "%(id)s.%(ext)s"),
-      "--",
-      url
-    ];
+async function getVideoDownloadLink(videoUrl) {
+  const apiKey = process.env.BOXLAND_API_KEY;
+  if (!apiKey) throw new Error("مفتاح خدمة تنزيل الفيديو غير مضبوط في ملف .env.");
 
-    const child = spawn("python", args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("انتهت مهلة تنزيل الفيديو. جرّب رابطاً آخر أو أعد المحاولة."));
-    }, 4 * 60 * 1000);
+  const endpoint = new URL("https://boxland.app/api/v1/video/info");
+  endpoint.searchParams.set("url", videoUrl);
 
-    child.stdout.on("data", chunk => { stdout += chunk.toString(); });
-    child.stderr.on("data", chunk => { stderr += chunk.toString(); });
-    child.on("error", error => {
-      clearTimeout(timer);
-      if (error.code === "ENOENT") reject(new Error("لم يتم العثور على Python. ثبّت Python وyt-dlp على Termux أولاً."));
-      else reject(error);
-    });
-    child.on("close", code => {
-      clearTimeout(timer);
-      if (code !== 0) {
-        const details = stderr.trim().split("\n").slice(-4).join(" ").slice(0, 500);
-        reject(new Error(details || "فشل yt-dlp في استخراج الفيديو من هذا الرابط."));
-        return;
-      }
-      const candidates = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-      const filePath = candidates.reverse().find(candidate => candidate.startsWith(outputDir + path.sep) && fs.existsSync(candidate));
-      if (!filePath) {
-        reject(new Error("اكتمل أمر التنزيل لكن لم يتم العثور على ملف الفيديو."));
-        return;
-      }
-      resolve(filePath);
-    });
+  const response = await fetch(endpoint, {
+    headers: { "X-API-Key": apiKey },
+    signal: AbortSignal.timeout(30000)
   });
-}
-
-async function downloadVideoLocally(videoUrl) {
-  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "sam-video-"));
-  try {
-    const filePath = await runYtDlp(videoUrl, outputDir);
-    const stats = fs.statSync(filePath);
-    const maxBytes = 45 * 1024 * 1024;
-    if (!stats.size) throw new Error("ملف الفيديو فارغ.");
-    if (stats.size > maxBytes) throw new Error("حجم الفيديو أكبر من الحد المسموح (45 ميجابايت).");
-
-    const host = new URL(videoUrl).hostname.replace(/^www\./, "");
-    return {
-      buffer: fs.readFileSync(filePath),
-      title: path.basename(filePath, path.extname(filePath)).slice(0, 150) || "فيديو",
-      site: host,
-      mimetype: path.extname(filePath).toLowerCase() === ".mp4" ? "video/mp4" : "video/mp4"
-    };
-  } finally {
-    fs.rmSync(outputDir, { recursive: true, force: true });
+  if (!response.ok) {
+    throw new Error(response.status === 429
+      ? "انتهت الحصة المجانية اليومية لخدمة التنزيل."
+      : "خدمة التنزيل لم تتمكن من معالجة الرابط حالياً (HTTP " + response.status + ").");
   }
+
+  const payload = await response.json();
+  const info = payload?.data || payload?.result || payload;
+  const formats = Array.isArray(info?.formats) ? info.formats : [];
+  const chosen = formats.find(item =>
+    item && item.download_url && String(item.ext || item.format || "").toLowerCase().includes("mp4")
+  ) || formats.find(item => item?.download_url);
+
+  const downloadUrl = chosen?.download_url || info?.download_url;
+  if (!downloadUrl || typeof downloadUrl !== "string") {
+    throw new Error("لم تُرجع الخدمة رابط تنزيل صالحاً لهذا الفيديو.");
+  }
+
+  const host = new URL(videoUrl).hostname.replace(/^www\./, "");
+  return { downloadUrl, site: host };
 }
 
-module.exports = { findSupportedVideoUrl, downloadVideoLocally };
+module.exports = { findSupportedVideoUrl, getVideoDownloadLink };
