@@ -56,4 +56,25 @@ async function replyTo(chatId, userText) {
   return answer;
 }
 
-module.exports = { replyTo };
+
+async function transcribeAudio(audioBuffer, mimeType = "audio/ogg") {
+  const response = await ai.models.generateContent({
+    model,
+    contents: [{
+      role: "user",
+      parts: [
+        { text: "حوّل التسجيل الصوتي التالي إلى نص عربي كما قيل، مع الحفاظ على اللهجة اليمنية والكلمات العامية. أخرج النص المفرغ فقط دون مقدمة أو تعليق. إذا لم يكن الكلام مفهوماً، اكتب: لم أتمكن من فهم التسجيل." },
+        { inlineData: { mimeType, data: audioBuffer.toString("base64") } }
+      ]
+    }],
+    config: { maxOutputTokens: 1200 }
+  });
+
+  const transcript = (response.text || "").trim();
+  if (!transcript || transcript.includes("لم أتمكن من فهم التسجيل")) {
+    throw new Error("تعذر فهم التسجيل الصوتي.");
+  }
+  return transcript;
+}
+
+module.exports = { replyTo, transcribeAudio };
