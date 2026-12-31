@@ -2,7 +2,7 @@ require("dotenv").config();
 
 const qrcode = require("qrcode-terminal");
 const pino = require("pino");
-const { replyTo, transcribeAudio } = require("./gemini");
+const { replyTo, transcribeAudio, generateSpeech } = require("./gemini");
 
 const queues = new Map();
 let socket;
@@ -133,7 +133,19 @@ async function startBot() {
             console.log("📝 تم تحويل التسجيل إلى نص.");
           }
           const answer = await replyTo(chatId, userText);
-          await socket.sendMessage(chatId, { text: answer }, { quoted: message });
+          if (audioMessage) {
+            console.log("🔊 جارٍ إنشاء الرد الصوتي...");
+            const replyAudio = await generateSpeech(answer);
+            await socket.sendMessage(chatId, {
+              audio: replyAudio,
+              mimetype: "audio/wav",
+              fileName: "SAM-reply.wav",
+              ptt: false
+            }, { quoted: message });
+            console.log("✅ تم إرسال الرد الصوتي.");
+          } else {
+            await socket.sendMessage(chatId, { text: answer }, { quoted: message });
+          }
         } catch (error) {
           console.error("Message handling failed:", error);
           try {
