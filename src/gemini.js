@@ -77,4 +77,35 @@ async function transcribeAudio(audioBuffer, mimeType = "audio/ogg") {
   return transcript;
 }
 
-module.exports = { replyTo, transcribeAudio };
+
+async function generateSpeech(text) {
+  const ttsModel = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts";
+  const voice = process.env.GEMINI_TTS_VOICE || "Gacrux";
+
+  const response = await ai.models.generateContent({
+    model: ttsModel,
+    contents: [{
+      role: "user",
+      parts: [{
+        text,
+        speechMetadata: {
+          style: "تحدث بالعربية بلهجة يمنية بيضاء طبيعية، بصوت رجالي دافئ وناضج، بأسلوب محادثة واتساب عفوي وودود، بسرعة متوسطة ونطق واضح."
+        }
+      }]
+    }],
+    config: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        languageCode: "ar",
+        voiceConfig: { voice }
+      }
+    }
+  });
+
+  const audioPart = response.candidates?.[0]?.content?.parts?.find(part => part.inlineData?.data);
+  if (!audioPart) throw new Error("Gemini TTS لم يُرجع ملفاً صوتياً.");
+  const data = audioPart.inlineData.data;
+  return Buffer.isBuffer(data) ? data : Buffer.from(data, "base64");
+}
+
+module.exports = { replyTo, transcribeAudio, generateSpeech };
