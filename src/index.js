@@ -1,18 +1,12 @@
 require("dotenv").config();
 
 const qrcode = require("qrcode-terminal");
-const { Client, LocalAuth } = require("whatsapp-web.js");
+const pino = require("pino");
 const { replyTo } = require("./gemini");
 
-const client = new Client({
-  authStrategy: new LocalAuth({ clientId: "sam-ai-whatsapp" }),
-  puppeteer: {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  }
-});
-
 const queues = new Map();
+let socket;
+let reconnectTimer;
 
 function enqueue(chatId, task) {
   const previous = queues.get(chatId) || Promise.resolve();
@@ -23,38 +17,110 @@ function enqueue(chatId, task) {
   });
 }
 
-client.on("qr", qr => {
-  console.log("Scan this QR code using WhatsApp > Linked devices:");
-  qrcode.generate(qr, { small: true });
-});
+function getMessageText(message) {
+  const content = message.message || {};
+  const item = content.ephemeralMessage?.message
+    || content.viewOnceMessage?.message
+    || content.viewOnceMessageV2?.message
+    || content;
+  return (
+    item.conversation
+    || item.extendedTextMessage?.text
+    || item.imageMessage?.caption
+    || item.videoMessage?.caption
+    || item.documentMessage?.caption
+    || item.buttonsResponseMessage?.selectedDisplayText
+    || item.listResponseMessage?.title
+    || ""
+  ).trim();
+}
 
-client.on("authenticated", () => console.log("WhatsApp authenticated."));
-client.on("ready", () => console.log("SAM AI WhatsApp is ready."));
-client.on("auth_failure", message => console.error("WhatsApp auth failure:", message));
-client.on("disconnected", reason => console.warn("WhatsApp disconnected:", reason));
+async function startBot() {
+  const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason,
+    Browsers
+  } = await import("@whiskeysockets/baileys");
 
-client.on("message", message => {
-  if (message.fromMe || message.from.endsWith("@g.us") || message.isStatus) return;
-  const text = (message.body || "").trim();
-  if (!text) return;
+  const { state, saveCreds } = await useMultiFileAuthState("auth_info_baileys");
 
-  enqueue(message.from, async () => {
-    try {
-      await message.sendStateTyping();
-      const answer = await replyTo(message.from, text);
-      await message.reply(answer);
-    } catch (error) {
-      console.error("Message handling failed:", error);
-      await message.reply("عذراً، حصلت مشكلة أثناء تجهيز الرد. جرّب بعد قليل.");
-    } finally {
-      try { await message.clearState(); } catch {}
+  socket = makeWASocket({
+    auth: state,
+    browser: Browsers.ubuntu("SAM AI WhatsApp"),
+    logger: pino({ level: "silent" }),
+    markOnlineOnConnect: false,
+    syncFullHistory: false
+  });
+
+  socket.ev.on("creds.update", saveCreds);
+
+  socket.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+    if (qr) {
+      console.log("\nاربط واتساب عبر: الإعدادات > الأجهزة المرتبطة > ربط جهاز");
+      qrcode.generate(qr, { small: true });
+    }
+
+    if (connection === "open") {
+      console.log("✅ SAM AI WhatsApp متصل وجاهز لاستقبال الرسائل.");
+    }
+
+    if (connection === "close") {
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      if (statusCode === DisconnectReason.loggedOut) {
+        console.error("تم تسجيل الخروج من واتساب. احذف جلسة الربط فقط إذا أردت ربط الحساب من جديد.");
+        return;
+      }
+
+      console.warn("انقطع الاتصال. ستتم محاولة إعادة الاتصال بعد 5 ثوانٍ.");
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        startBot().catch(error => console.error("Reconnect failed:", error));
+      }, 5000);
     }
   });
-});
+
+  socket.ev.on("messages.upsert", async ({ messages, type }) => {
+    if (type !== "notify") return;
+
+    for (const message of messages) {
+      const chatId = message.key?.remoteJid;
+      if (!chatId || message.key.fromMe || chatId.endsWith("@g.us")
+        || chatId === "status@broadcast" || chatId.endsWith("@broadcast")) continue;
+
+      const text = getMessageText(message);
+      if (!text) continue;
+
+      enqueue(chatId, async () => {
+        try {
+          await socket.sendPresenceUpdate("composing", chatId);
+          const answer = await replyTo(chatId, text);
+          await socket.sendMessage(chatId, { text: answer }, { quoted: message });
+        } catch (error) {
+          console.error("Message handling failed:", error);
+          try {
+            await socket.sendMessage(chatId, {
+              text: "عذراً، حصلت مشكلة أثناء تجهيز الرد. جرّب بعد قليل."
+            }, { quoted: message });
+          } catch (sendError) {
+            console.error("Could not send error reply:", sendError);
+          }
+        } finally {
+          try { await socket.sendPresenceUpdate("paused", chatId); } catch {}
+        }
+      });
+    }
+  });
+}
 
 process.on("SIGINT", async () => {
-  console.log("Stopping SAM...");
-  try { await client.destroy(); } finally { process.exit(0); }
+  console.log("\nإيقاف SAM...");
+  clearTimeout(reconnectTimer);
+  try { socket?.end(undefined); } catch {}
+  process.exit(0);
 });
 
-client.initialize();
+startBot().catch(error => {
+  console.error("تعذر تشغيل SAM:", error);
+  process.exitCode = 1;
+});
