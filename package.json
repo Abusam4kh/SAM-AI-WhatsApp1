@@ -1,6 +1,6 @@
 {
   "name": "sam-ai-whatsapp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Yemeni Arabic WhatsApp assistant powered by Google Gemini",
   "main": "src/index.js",
@@ -8,11 +8,12 @@
     "start": "node src/index.js",
     "check": "node --check src/index.js && node --check src/gemini.js && node --check src/store.js"
   },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=20" },
   "dependencies": {
     "@google/genai": "^1.30.0",
+    "@whiskeysockets/baileys": "^7.0.0",
     "dotenv": "^16.4.7",
     "qrcode-terminal": "^0.12.0",
-    "whatsapp-web.js": "^1.34.1"
+    "pino": "^9.6.0"
   }
 }
