@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { replyTo, transcribeAudio, generateSpeech } = require("./gemini");
-const { findSupportedVideoUrl, downloadVideoFromBoxland } = require("./downloader");
+const { findSupportedVideoUrl, downloadVideoLocally } = require("./downloader");
 
 const queues = new Map();
 let socket;
@@ -123,19 +123,13 @@ async function startBot() {
           const voiceReplyEnabled = Boolean(audioMessage) && process.env.ENABLE_VOICE_REPLIES === "true";
           await socket.sendPresenceUpdate(voiceReplyEnabled ? "recording" : "composing", chatId);
           if (videoUrl) {
-            if (!process.env.BOXLAND_API_KEY) {
-              await socket.sendMessage(chatId, {
-                text: "خدمة تنزيل الفيديو غير مفعّلة بعد. أضف BOXLAND_API_KEY إلى ملف .env ثم أعد تشغيل SAM."
-              }, { quoted: message });
-              return;
-            }
             try {
-              console.log("📥 جارٍ تنزيل فيديو من الرابط...");
-              const video = await downloadVideoFromBoxland(videoUrl);
+              console.log("📥 جارٍ تنزيل فيديو محلياً باستخدام yt-dlp...");
+              const video = await downloadVideoLocally(videoUrl);
               await socket.sendMessage(chatId, {
                 video: video.buffer,
                 mimetype: video.mimetype,
-                caption: "🎬 " + video.title + "\\nالمصدر: " + video.site
+                caption: "🎬 " + video.title + "\nالمصدر: " + video.site
               }, { quoted: message });
               console.log("✅ تم إرسال الفيديو إلى واتساب.");
             } catch (downloadError) {
