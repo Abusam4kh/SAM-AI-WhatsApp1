@@ -2,7 +2,7 @@ require("dotenv").config();
 
 const qrcode = require("qrcode-terminal");
 const pino = require("pino");
-const { replyTo } = require("./gemini");
+const { replyTo, transcribeAudio } = require("./gemini");
 
 const queues = new Map();
 let socket;
@@ -17,12 +17,16 @@ function enqueue(chatId, task) {
   });
 }
 
-function getMessageText(message) {
+function getInnerMessage(message) {
   const content = message.message || {};
-  const item = content.ephemeralMessage?.message
+  return content.ephemeralMessage?.message
     || content.viewOnceMessage?.message
     || content.viewOnceMessageV2?.message
     || content;
+}
+
+function getMessageText(message) {
+  const item = getInnerMessage(message);
   return (
     item.conversation
     || item.extendedTextMessage?.text
@@ -40,7 +44,8 @@ async function startBot() {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason,
-    Browsers
+    Browsers,
+    downloadMediaMessage
   } = await import("@whiskeysockets/baileys");
 
   const { state, saveCreds } = await useMultiFileAuthState("auth_info_baileys");
@@ -105,12 +110,29 @@ async function startBot() {
         || chatId === "status@broadcast" || chatId.endsWith("@broadcast")) continue;
 
       const text = getMessageText(message);
-      if (!text) continue;
+      const audioMessage = getInnerMessage(message).audioMessage;
+      if (!text && !audioMessage) continue;
 
       enqueue(chatId, async () => {
         try {
           await socket.sendPresenceUpdate("composing", chatId);
-          const answer = await replyTo(chatId, text);
+          let userText = text;
+          if (audioMessage) {
+            const audioBuffer = await downloadMediaMessage(
+              message,
+              "buffer",
+              {},
+              { logger: pino({ level: "silent" }), reuploadRequest: socket.updateMediaMessage }
+            );
+            if (!audioBuffer || audioBuffer.length > 15 * 1024 * 1024) {
+              throw new Error("التسجيل الصوتي فارغ أو أكبر من 15 ميجابايت.");
+            }
+            const mimeType = (audioMessage.mimetype || "audio/ogg").split(";")[0];
+            console.log("🎤 جارٍ فهم رسالة صوتية...");
+            userText = await transcribeAudio(Buffer.from(audioBuffer), mimeType);
+            console.log("📝 تم تحويل التسجيل إلى نص.");
+          }
+          const answer = await replyTo(chatId, userText);
           await socket.sendMessage(chatId, { text: answer }, { quoted: message });
         } catch (error) {
           console.error("Message handling failed:", error);
