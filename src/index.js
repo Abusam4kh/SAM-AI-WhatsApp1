@@ -5,7 +5,6 @@ const pino = require("pino");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
 const { replyTo, transcribeAudio, generateSpeech } = require("./gemini");
 
 const queues = new Map();
@@ -144,20 +143,12 @@ async function startBot() {
               const replyAudio = await generateSpeech(answer);
               const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sam-tts-"));
               const wavPath = path.join(tempDir, "reply.wav");
-              const oggPath = path.join(tempDir, "reply.ogg");
               try {
                 fs.writeFileSync(wavPath, replyAudio);
-                execFileSync("ffmpeg", [
-                  "-y", "-hide_banner", "-loglevel", "error",
-                  "-i", wavPath, "-c:a", "libopus", "-ac", "1",
-                  "-avoid_negative_ts", "make_zero", oggPath
-                ], { stdio: "ignore" });
-                const opusAudio = fs.readFileSync(oggPath);
-                if (!opusAudio.length) throw new Error("تحويل الصوت إلى OGG Opus أعاد ملفاً فارغاً.");
                 await socket.sendMessage(chatId, {
-                  audio: opusAudio,
-                  mimetype: "audio/ogg; codecs=opus",
-                  ptt: true
+                  audio: { url: wavPath },
+                  ptt: true,
+                  convertAudio: true
                 }, { quoted: message });
               } finally {
                 fs.rmSync(tempDir, { recursive: true, force: true });
