@@ -97,7 +97,9 @@ async function generateSpeech(text) {
       responseModalities: ["AUDIO"],
       speechConfig: {
         languageCode: "ar",
-        voiceConfig: { voice }
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: voice }
+        }
       }
     }
   });
