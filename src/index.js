@@ -59,7 +59,7 @@ async function startBot() {
     if (qr && !state.creds.registered) {
       const readline = require("node:readline");
       const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-      rl.question("\\nأدخل رقم واتساب مع مفتاح الدولة، بدون + أو مسافات (مثال: 9677XXXXXXXX): ", async phone => {
+      rl.question("\nEnter WhatsApp number with country code (digits only, e.g. 9677XXXXXXXX): ", async phone => {
         rl.close();
         const phoneNumber = phone.replace(/\\D/g, "");
         if (!/^\\d{8,15}$/.test(phoneNumber)) {
@@ -69,7 +69,7 @@ async function startBot() {
         }
         try {
           const code = await socket.requestPairingCode(phoneNumber);
-          console.log("\\nرمز ربط واتساب: " + code.match(/.{1,4}/g).join("-"));
+          console.log("\nWhatsApp pairing code: " + code.match(/.{1,4}/g).join("-"));
           console.log("في واتساب: الأجهزة المرتبطة > ربط جهاز > الربط برقم الهاتف، ثم أدخل الرمز.");
         } catch (error) {
           console.error("تعذر إنشاء رمز الربط:", error.message);
