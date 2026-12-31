@@ -134,15 +134,20 @@ async function startBot() {
           }
           const answer = await replyTo(chatId, userText);
           if (audioMessage && process.env.ENABLE_VOICE_REPLIES === "true") {
-            console.log("🔊 جارٍ إنشاء الرد الصوتي...");
-            const replyAudio = await generateSpeech(answer);
-            await socket.sendMessage(chatId, {
-              audio: replyAudio,
-              mimetype: "audio/wav",
-              fileName: "SAM-reply.wav",
-              ptt: false
-            }, { quoted: message });
-            console.log("✅ تم إرسال الرد الصوتي.");
+            try {
+              console.log("🔊 جارٍ إنشاء الرد الصوتي...");
+              const replyAudio = await generateSpeech(answer);
+              await socket.sendMessage(chatId, {
+                audio: replyAudio,
+                mimetype: "audio/wav",
+                fileName: "SAM-reply.wav",
+                ptt: false
+              }, { quoted: message });
+              console.log("✅ تم إرسال الرد الصوتي.");
+            } catch (ttsError) {
+              console.warn("Voice generation unavailable or quota exhausted; sending text instead:", ttsError.message);
+              await socket.sendMessage(chatId, { text: answer }, { quoted: message });
+            }
           } else {
             await socket.sendMessage(chatId, { text: answer }, { quoted: message });
           }
