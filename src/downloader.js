@@ -1,4 +1,10 @@
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
 const SUPPORTED_HOSTS = [
+  "youtube.com", "youtu.be", "m.youtube.com",
   "tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
   "instagram.com", "facebook.com", "fb.watch",
   "x.com", "twitter.com", "pinterest.com", "pin.it",
@@ -21,65 +27,74 @@ function findSupportedVideoUrl(text) {
   }
 }
 
-async function downloadVideoFromBoxland(videoUrl) {
-  const apiKey = process.env.BOXLAND_API_KEY;
-  if (!apiKey) throw new Error("لم يتم إعداد مفتاح Boxland API في ملف .env.");
+function runYtDlp(url, outputDir) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      "-m", "yt_dlp",
+      "--no-playlist",
+      "--no-warnings",
+      "--newline",
+      "--max-filesize", "45M",
+      "-f", "bv*+ba/b",
+      "--merge-output-format", "mp4",
+      "--print", "after_move:filepath",
+      "-o", path.join(outputDir, "%(id)s.%(ext)s"),
+      "--",
+      url
+    ];
 
-  const infoUrl = new URL("https://boxland.app/api/v1/video/info");
-  infoUrl.searchParams.set("url", videoUrl);
+    const child = spawn("python", args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("انتهت مهلة تنزيل الفيديو. جرّب رابطاً آخر أو أعد المحاولة."));
+    }, 4 * 60 * 1000);
 
-  const infoResponse = await fetch(infoUrl, {
-    headers: { "X-API-Key": apiKey, "Accept": "application/json" },
-    signal: AbortSignal.timeout(45000)
+    child.stdout.on("data", chunk => { stdout += chunk.toString(); });
+    child.stderr.on("data", chunk => { stderr += chunk.toString(); });
+    child.on("error", error => {
+      clearTimeout(timer);
+      if (error.code === "ENOENT") reject(new Error("لم يتم العثور على Python. ثبّت Python وyt-dlp على Termux أولاً."));
+      else reject(error);
+    });
+    child.on("close", code => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        const details = stderr.trim().split("\n").slice(-4).join(" ").slice(0, 500);
+        reject(new Error(details || "فشل yt-dlp في استخراج الفيديو من هذا الرابط."));
+        return;
+      }
+      const candidates = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      const filePath = candidates.reverse().find(candidate => candidate.startsWith(outputDir + path.sep) && fs.existsSync(candidate));
+      if (!filePath) {
+        reject(new Error("اكتمل أمر التنزيل لكن لم يتم العثور على ملف الفيديو."));
+        return;
+      }
+      resolve(filePath);
+    });
   });
-
-  let info;
-  try { info = await infoResponse.json(); }
-  catch { throw new Error("استجابة خدمة التنزيل غير مفهومة."); }
-
-  if (!infoResponse.ok) {
-    throw new Error(info?.error?.message || "تعذر استخراج الفيديو من الرابط.");
-  }
-
-  if (info.type !== "video" || !Array.isArray(info.formats)) {
-    throw new Error("هذا الرابط لا يحتوي على فيديو قابل للتنزيل.");
-  }
-
-  const format = info.formats.find(item =>
-    item.kind === "video" && item.ext === "mp4" && item.download_url
-  ) || info.formats.find(item => item.kind === "video" && item.download_url);
-
-  if (!format) throw new Error("لم توفر المنصة رابط فيديو مناسباً.");
-
-  let downloadUrl;
-  try { downloadUrl = new URL(format.download_url); }
-  catch { throw new Error("رابط التنزيل الذي أعادته الخدمة غير صالح."); }
-
-  if (downloadUrl.protocol !== "https:" || downloadUrl.hostname !== "boxland.app") {
-    throw new Error("رفض رابط تنزيل غير موثوق.");
-  }
-
-  const videoResponse = await fetch(downloadUrl, {
-    signal: AbortSignal.timeout(90000),
-    redirect: "follow"
-  });
-
-  if (!videoResponse.ok) throw new Error("فشل تنزيل ملف الفيديو.");
-
-  const contentLength = Number(videoResponse.headers.get("content-length") || 0);
-  const maxBytes = 45 * 1024 * 1024;
-  if (contentLength > maxBytes) throw new Error("حجم الفيديو أكبر من الحد المسموح (45 ميجابايت).");
-
-  const bytes = Buffer.from(await videoResponse.arrayBuffer());
-  if (!bytes.length) throw new Error("ملف الفيديو فارغ.");
-  if (bytes.length > maxBytes) throw new Error("حجم الفيديو أكبر من الحد المسموح (45 ميجابايت).");
-
-  return {
-    buffer: bytes,
-    title: String(info.title || "فيديو").slice(0, 180),
-    site: String(info.site || info.platform || "Video"),
-    mimetype: format.ext === "mp4" ? "video/mp4" : (videoResponse.headers.get("content-type") || "video/mp4")
-  };
 }
 
-module.exports = { findSupportedVideoUrl, downloadVideoFromBoxland };
+async function downloadVideoLocally(videoUrl) {
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "sam-video-"));
+  try {
+    const filePath = await runYtDlp(videoUrl, outputDir);
+    const stats = fs.statSync(filePath);
+    const maxBytes = 45 * 1024 * 1024;
+    if (!stats.size) throw new Error("ملف الفيديو فارغ.");
+    if (stats.size > maxBytes) throw new Error("حجم الفيديو أكبر من الحد المسموح (45 ميجابايت).");
+
+    const host = new URL(videoUrl).hostname.replace(/^www\./, "");
+    return {
+      buffer: fs.readFileSync(filePath),
+      title: path.basename(filePath, path.extname(filePath)).slice(0, 150) || "فيديو",
+      site: host,
+      mimetype: path.extname(filePath).toLowerCase() === ".mp4" ? "video/mp4" : "video/mp4"
+    };
+  } finally {
+    fs.rmSync(outputDir, { recursive: true, force: true });
+  }
+}
+
+module.exports = { findSupportedVideoUrl, downloadVideoLocally };
