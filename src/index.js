@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { replyTo, transcribeAudio, generateSpeech } = require("./gemini");
-const { findSupportedVideoUrl, downloadVideoLocally } = require("./downloader");
+const { findSupportedVideoUrl, getVideoDownloadLink } = require("./downloader");
 
 const queues = new Map();
 let socket;
@@ -124,18 +124,16 @@ async function startBot() {
           await socket.sendPresenceUpdate(voiceReplyEnabled ? "recording" : "composing", chatId);
           if (videoUrl) {
             try {
-              console.log("📥 جارٍ تنزيل فيديو محلياً باستخدام yt-dlp...");
-              const video = await downloadVideoLocally(videoUrl);
+              console.log("🔗 جارٍ استخراج رابط الفيديو من Boxland...");
+              const video = await getVideoDownloadLink(videoUrl);
               await socket.sendMessage(chatId, {
-                video: video.buffer,
-                mimetype: video.mimetype,
-                caption: "🎬 " + video.title + "\nالمصدر: " + video.site
+                text: "🎬 رابط تنزيل الفيديو من " + video.site + ":\n" + video.downloadUrl + "\n\nملاحظة: الرابط مؤقت وقد تنتهي صلاحيته بعد مدة."
               }, { quoted: message });
-              console.log("✅ تم إرسال الفيديو إلى واتساب.");
+              console.log("✅ تم إرسال رابط الفيديو دون تنزيله على الهاتف.");
             } catch (downloadError) {
-              console.warn("Video download failed:", downloadError.message);
+              console.warn("Video link extraction failed:", downloadError.message);
               await socket.sendMessage(chatId, {
-                text: "تعذر تنزيل الفيديو: " + downloadError.message
+                text: "تعذر تجهيز رابط الفيديو: " + downloadError.message
               }, { quoted: message });
             }
             return;
