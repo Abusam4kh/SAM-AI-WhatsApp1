@@ -1,0 +1,33 @@
+name: Check and package SAM AI WhatsApp
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Check JavaScript syntax
+        run: npm run check
+      - name: Package source
+        run: |
+          zip -r SAM-AI-WhatsApp.zip . \
+            -x "node_modules/*" ".env" ".wwebjs_auth/*" "data/history.json"
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAM-AI-WhatsApp-source
+          path: SAM-AI-WhatsApp.zip
