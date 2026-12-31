@@ -119,7 +119,8 @@ async function startBot() {
 
       enqueue(chatId, async () => {
         try {
-          await socket.sendPresenceUpdate("composing", chatId);
+          const voiceReplyEnabled = Boolean(audioMessage) && process.env.ENABLE_VOICE_REPLIES === "true";
+          await socket.sendPresenceUpdate(voiceReplyEnabled ? "recording" : "composing", chatId);
           let userText = text;
           if (audioMessage) {
             const audioBuffer = await downloadMediaMessage(
@@ -164,6 +165,7 @@ async function startBot() {
               console.log("✅ تم إرسال الرد الصوتي بصيغة OGG Opus.");
             } catch (ttsError) {
               console.warn("Voice generation unavailable or quota exhausted; sending text instead:", ttsError.message);
+              await socket.sendPresenceUpdate("composing", chatId);
               await socket.sendMessage(chatId, { text: answer }, { quoted: message });
             }
           } else {
