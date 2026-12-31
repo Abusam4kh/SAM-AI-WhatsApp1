@@ -2,6 +2,10 @@ require("dotenv").config();
 
 const qrcode = require("qrcode-terminal");
 const pino = require("pino");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { replyTo, transcribeAudio, generateSpeech } = require("./gemini");
 
 const queues = new Map();
@@ -137,13 +141,27 @@ async function startBot() {
             try {
               console.log("🔊 جارٍ إنشاء الرد الصوتي...");
               const replyAudio = await generateSpeech(answer);
-              await socket.sendMessage(chatId, {
-                audio: replyAudio,
-                mimetype: "audio/wav",
-                fileName: "SAM-reply.wav",
-                ptt: false
-              }, { quoted: message });
-              console.log("✅ تم إرسال الرد الصوتي.");
+              const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sam-tts-"));
+              const wavPath = path.join(tempDir, "reply.wav");
+              const oggPath = path.join(tempDir, "reply.ogg");
+              try {
+                fs.writeFileSync(wavPath, replyAudio);
+                execFileSync("ffmpeg", [
+                  "-y", "-hide_banner", "-loglevel", "error",
+                  "-i", wavPath, "-c:a", "libopus", "-ac", "1",
+                  "-avoid_negative_ts", "make_zero", oggPath
+                ], { stdio: "ignore" });
+                const opusAudio = fs.readFileSync(oggPath);
+                if (!opusAudio.length) throw new Error("تحويل الصوت إلى OGG Opus أعاد ملفاً فارغاً.");
+                await socket.sendMessage(chatId, {
+                  audio: opusAudio,
+                  mimetype: "audio/ogg; codecs=opus",
+                  ptt: true
+                }, { quoted: message });
+              } finally {
+                fs.rmSync(tempDir, { recursive: true, force: true });
+              }
+              console.log("✅ تم إرسال الرد الصوتي بصيغة OGG Opus.");
             } catch (ttsError) {
               console.warn("Voice generation unavailable or quota exhausted; sending text instead:", ttsError.message);
               await socket.sendMessage(chatId, { text: answer }, { quoted: message });
