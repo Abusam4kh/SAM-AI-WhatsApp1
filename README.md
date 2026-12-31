@@ -10,7 +10,7 @@
 ## التشغيل على Android عبر Termux
 1. ثبّت Termux من مصدر موثوق.
 2. نفّذ: `pkg update -y && pkg upgrade -y`
-3. نفّذ: `pkg install -y nodejs-lts git`
+3. نفّذ: `pkg install -y nodejs-lts git ffmpeg`
 4. نزّل المشروع: `git clone https://github.com/Abusam4kh/SAM-AI-WhatsApp1.git`
 5. ادخل المجلد: `cd SAM-AI-WhatsApp1`
 6. ثبّت الحزم: `npm install`
@@ -39,7 +39,7 @@
 - عند ترك الخيار `false` (الافتراضي)، يستمر البوت بالرد النصي لتجنب أي طلب TTS أو رسوم غير مقصودة.
 - الرد على الرسائل النصية يبقى نصياً.
 - نموذج الصوت الافتراضي `gemini-3.8-flash-lite-tts` والصوت `Gacrux`، ويمكن تغييرهما عبر `GEMINI_TTS_MODEL` و`GEMINI_TTS_VOICE`.
-- الصوت المرسل حالياً ملف WAV قابل للتشغيل داخل واتساب، وليس فقاعة تسجيل صوتي (PTT) بصيغة Opus.
+- يحوّل البوت ملف WAV الناتج من Gemini إلى OGG Opus باستخدام FFmpeg، ثم يرسله كمذكرة صوتية (PTT) متوافقة مع واتساب. ثبّت FFmpeg على Termux بالأمر `pkg install -y ffmpeg`.
 - الحد الحالي للتسجيل الواحد 15 ميجابايت. تدعم نماذج Gemini المؤهلة فهم الصوت وتفريغه، ومنها `gemini-3.5-flash-lite`.
 
 ## GitHub Actions
