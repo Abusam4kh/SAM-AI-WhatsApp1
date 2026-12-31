@@ -61,8 +61,8 @@ async function startBot() {
       const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
       rl.question("\nEnter WhatsApp number with country code (digits only, e.g. 9677XXXXXXXX): ", async phone => {
         rl.close();
-        const phoneNumber = phone.replace(/\\D/g, "");
-        if (!/^\\d{8,15}$/.test(phoneNumber)) {
+        const phoneNumber = phone.replace(/\D/g, "");
+        if (!/^[0-9]{8,15}$/.test(phoneNumber)) {
           console.error("رقم الهاتف غير صحيح. أوقف البوت وشغّله مجدداً.");
           process.exit(1);
           return;
