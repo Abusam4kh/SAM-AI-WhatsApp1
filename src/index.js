@@ -133,7 +133,7 @@ async function startBot() {
             console.log("📝 تم تحويل التسجيل إلى نص.");
           }
           const answer = await replyTo(chatId, userText);
-          if (audioMessage) {
+          if (audioMessage && process.env.ENABLE_VOICE_REPLIES === "true") {
             console.log("🔊 جارٍ إنشاء الرد الصوتي...");
             const replyAudio = await generateSpeech(answer);
             await socket.sendMessage(chatId, {
