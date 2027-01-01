@@ -139,7 +139,7 @@ async function startBot() {
             const facts = getMemory(chatId);
             await socket.sendMessage(chatId, {
               text: facts.length
-                ? "هذه الأشياء التي طلبت مني تذكرها:\\n• " + facts.join("\\n• ") + "\\n\\nلمسحها أرسل /forget"
+                ? "هذه الأشياء التي طلبت مني تذكرها:\n• " + facts.join("\\n• ") + "\\n\\nلمسحها أرسل /forget"
                 : "لا توجد معلومات محفوظة عنك حتى الآن. قل لي مثلاً: تذكري أن اسمي ... أو احفظي أنني أفضل ... 🌷"
             }, { quoted: message });
             return;
