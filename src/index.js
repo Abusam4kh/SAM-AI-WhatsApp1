@@ -12,7 +12,45 @@ const { clearHistory } = require("./store");
 const { getMemory, rememberFromMessage, forgetFact, clearMemory } = require("./memory");
 
 const queues = new Map();
+const stickerCooldowns = new Map();
 let socket;
+
+function chooseSticker(userText, answer) {
+  const value = `${userText || ""} ${answer || ""}`.toLowerCase();
+  const rules = [
+    [/صباح|صباحو|صباح الخير/, "good_morning.webp"],
+    [/مساء|مساء الخير/, "good_evening.webp"],
+    [/هههه|😂|🤣|اضحك|ضحكت/, "laugh.webp"],
+    [/احبك|أحبك|حبك|قلبي|حبيبي|حبيبتي/, "love.webp"],
+    [/اسف|آسف|اسفة|آسفة|اعتذر|سامحني/, "sorry.webp"],
+    [/شكرا|شكراً|مشكور|ممتن/, "thanks.webp"],
+    [/مبروك|تهانينا|نجحت|نجاح/, "congratulations.webp"],
+    [/بالتوفيق|وفقك|موفق|موفقة/, "good_luck.webp"],
+    [/الله يحفظ|اللهم|يارب|إن شاء الله|ما شاء الله/, "prayer.webp"],
+    [/لا تحزن|لا تزعلي|زعلان|حزين|متضايق/, "dont_be_sad.webp"],
+    [/ماذا|ايش|إيش|ليش|كيف يعني|ما فهمت/, "what.webp"],
+    [/واو|يا سلام|مذهل|رهيب|مدهش/, "wow.webp"],
+    [/مرحبا|مرحباً|هلا|اهلا|أهلا|يا هلا/, "hello.webp"],
+    [/ممتاز|رائع|جميل|كفو|أحسنت/, "excellent.webp"],
+    [/تمام|حلو|جميل جدا|عظيم/, "cool.webp"]
+  ];
+  for (const [pattern, file] of rules) {
+    if (pattern.test(value)) return file;
+  }
+  return null;
+}
+
+async function sendContextSticker(chatId, userText, answer) {
+  const file = chooseSticker(userText, answer);
+  if (!file) return;
+  const now = Date.now();
+  const lastSent = stickerCooldowns.get(chatId) || 0;
+  if (now - lastSent < 60_000) return;
+  const stickerPath = path.join(__dirname, "..", "stickers", file);
+  if (!fs.existsSync(stickerPath)) return;
+  await socket.sendMessage(chatId, { sticker: fs.readFileSync(stickerPath) });
+  stickerCooldowns.set(chatId, now);
+}
 let reconnectTimer;
 
 function enqueue(chatId, task) {
@@ -222,6 +260,7 @@ async function startBot() {
           } else {
             await socket.sendMessage(chatId, { text: answer }, { quoted: message });
           }
+          await sendContextSticker(chatId, userText, answer);
         } catch (error) {
           console.error("Message handling failed:", error);
           try {
