@@ -5,7 +5,8 @@ const pino = require("pino");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { replyTo, transcribeAudio, generateSpeech } = require("./gemini");
+const { replyTo, transcribeAudio } = require("./gemini");
+const { generateSpeech } = require("./elevenlabs");
 const { findSupportedVideoUrl, downloadVideoFromBoxland } = require("./downloader");
 
 const queues = new Map();
@@ -169,11 +170,12 @@ async function startBot() {
               console.log("🔊 جارٍ إنشاء الرد الصوتي...");
               const replyAudio = await generateSpeech(answer);
               const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sam-tts-"));
-              const wavPath = path.join(tempDir, "reply.wav");
+              const audioPath = path.join(tempDir, "reply.mp3");
               try {
-                fs.writeFileSync(wavPath, replyAudio);
+                fs.writeFileSync(audioPath, replyAudio);
                 await socket.sendMessage(chatId, {
-                  audio: { url: wavPath },
+                  audio: { url: audioPath },
+                  mimetype: "audio/mpeg",
                   ptt: true,
                   convertAudio: true
                 }, { quoted: message });
