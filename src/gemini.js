@@ -35,7 +35,7 @@ async function replyTo(chatId, userText) {
   const history = getHistory(chatId);
   const memory = getMemory(chatId);
   const memoryInstruction = memory.length
-    ? "\\n\\nمعلومات ثابتة تذكرها المستخدم وطلب حفظها صراحةً (استخدمها عند الحاجة ولا تفترض ما لم يذكره):\\n- " + memory.join("\\n- ")
+    ? "\n\nمعلومات ثابتة تذكرها المستخدم وطلب حفظها صراحةً (استخدمها عند الحاجة ولا تفترض ما لم يذكره):\n- " + memory.join("\n- ")
     : "";
   const contents = history.map(item => ({
     role: item.role === "assistant" ? "model" : "user",
