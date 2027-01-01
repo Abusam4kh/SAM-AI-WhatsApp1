@@ -9,7 +9,7 @@ const { replyTo, transcribeAudio } = require("./gemini");
 const { generateSpeech } = require("./elevenlabs");
 const { findSupportedVideoUrl, downloadVideoFromBoxland } = require("./downloader");
 const { clearHistory } = require("./store");
-const { getMemory, rememberFromMessage, clearMemory } = require("./memory");
+const { getMemory, rememberFromMessage, forgetFact, clearMemory } = require("./memory");
 
 const queues = new Map();
 let socket;
@@ -144,6 +144,15 @@ async function startBot() {
             }, { quoted: message });
             return;
           }
+          if (!audioMessage && text.trim().startsWith("انسَي ")) {
+            const phrase = text.trim().slice("انسَي ".length).trim();
+            const removed = forgetFact(chatId, phrase);
+            await socket.sendMessage(chatId, {
+              text: removed ? "حاضر، نسيت هذه المعلومة عنك 🌷" : "لم أجد هذه المعلومة في ذاكرتي."
+            }, { quoted: message });
+            return;
+          }
+
           if (videoUrl) {
             if (!process.env.BOXLAND_API_KEY) {
               await socket.sendMessage(chatId, {
