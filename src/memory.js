@@ -58,10 +58,23 @@ function rememberFromMessage(chatId, message) {
   return true;
 }
 
+function forgetFact(chatId, phrase) {
+  const all = readAll();
+  const facts = Array.isArray(all[chatId]) ? all[chatId] : [];
+  const needle = String(phrase || "").trim().toLocaleLowerCase();
+  if (!needle) return false;
+  const kept = facts.filter(fact => !String(fact).toLocaleLowerCase().includes(needle));
+  if (kept.length === facts.length) return false;
+  if (kept.length) all[chatId] = kept;
+  else delete all[chatId];
+  fs.writeFileSync(memoryFile, JSON.stringify(all, null, 2), "utf8");
+  return true;
+}
+
 function clearMemory(chatId) {
   const all = readAll();
   delete all[chatId];
   fs.writeFileSync(memoryFile, JSON.stringify(all, null, 2), "utf8");
 }
 
-module.exports = { getMemory, rememberFromMessage, clearMemory };
+module.exports = { getMemory, rememberFromMessage, forgetFact, clearMemory };
