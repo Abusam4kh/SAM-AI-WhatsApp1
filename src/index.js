@@ -8,6 +8,7 @@ const path = require("node:path");
 const { replyTo, transcribeAudio } = require("./gemini");
 const { generateSpeech } = require("./elevenlabs");
 const { findSupportedVideoUrl, downloadVideoFromBoxland } = require("./downloader");
+const { clearHistory } = require("./store");
 
 const queues = new Map();
 let socket;
@@ -123,6 +124,15 @@ async function startBot() {
         try {
           const voiceReplyEnabled = Boolean(audioMessage) && process.env.ENABLE_VOICE_REPLIES === "true";
           await socket.sendPresenceUpdate(voiceReplyEnabled ? "recording" : "composing", chatId);
+
+          if (!audioMessage && ["/forget", "امسحي ذاكرتك", "امسح ذاكرتي"].includes(text.trim().toLowerCase())) {
+            clearHistory(chatId);
+            await socket.sendMessage(chatId, {
+              text: "تم مسح سجل محادثتنا السابقة. نبدأ من جديد 🌷"
+            }, { quoted: message });
+            return;
+          }
+
           if (videoUrl) {
             if (!process.env.BOXLAND_API_KEY) {
               await socket.sendMessage(chatId, {
