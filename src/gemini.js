@@ -1,5 +1,6 @@
 const { GoogleGenAI } = require("@google/genai");
 const { getHistory, appendMessage } = require("./store");
+const { getMemory } = require("./memory");
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) throw new Error("GEMINI_API_KEY is missing. Add it to your .env file.");
@@ -32,6 +33,10 @@ const systemInstruction = `
 
 async function replyTo(chatId, userText) {
   const history = getHistory(chatId);
+  const memory = getMemory(chatId);
+  const memoryInstruction = memory.length
+    ? "\\n\\nمعلومات ثابتة تذكرها المستخدم وطلب حفظها صراحةً (استخدمها عند الحاجة ولا تفترض ما لم يذكره):\\n- " + memory.join("\\n- ")
+    : "";
   const contents = history.map(item => ({
     role: item.role === "assistant" ? "model" : "user",
     parts: [{ text: item.text }]
@@ -42,7 +47,7 @@ async function replyTo(chatId, userText) {
     model,
     contents,
     config: {
-      systemInstruction,
+      systemInstruction: systemInstruction + memoryInstruction,
       temperature: 0.75,
       maxOutputTokens: 900
     }
