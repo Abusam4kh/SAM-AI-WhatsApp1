@@ -9,6 +9,7 @@ const { replyTo, transcribeAudio } = require("./gemini");
 const { generateSpeech } = require("./elevenlabs");
 const { findSupportedVideoUrl, downloadVideoFromBoxland } = require("./downloader");
 const { clearHistory } = require("./store");
+const { getMemory, rememberFromMessage, clearMemory } = require("./memory");
 
 const queues = new Map();
 let socket;
@@ -127,12 +128,22 @@ async function startBot() {
 
           if (!audioMessage && ["/forget", "امسحي ذاكرتك", "امسح ذاكرتي"].includes(text.trim().toLowerCase())) {
             clearHistory(chatId);
+            clearMemory(chatId);
             await socket.sendMessage(chatId, {
-              text: "تم مسح سجل محادثتنا السابقة. نبدأ من جديد 🌷"
+              text: "تم مسح سجل محادثتنا وذاكرتي عنك. نبدأ من جديد 🌷"
             }, { quoted: message });
             return;
           }
 
+          if (!audioMessage && ["/memory", "ذاكرتي", "ماذا تتذكرين عني"].includes(text.trim().toLowerCase())) {
+            const facts = getMemory(chatId);
+            await socket.sendMessage(chatId, {
+              text: facts.length
+                ? "هذه الأشياء التي طلبت مني تذكرها:\\n• " + facts.join("\\n• ") + "\\n\\nلمسحها أرسل /forget"
+                : "لا توجد معلومات محفوظة عنك حتى الآن. قل لي مثلاً: تذكري أن اسمي ... أو احفظي أنني أفضل ... 🌷"
+            }, { quoted: message });
+            return;
+          }
           if (videoUrl) {
             if (!process.env.BOXLAND_API_KEY) {
               await socket.sendMessage(chatId, {
@@ -174,6 +185,7 @@ async function startBot() {
             userText = await transcribeAudio(Buffer.from(audioBuffer), mimeType);
             console.log("📝 تم تحويل التسجيل إلى نص.");
           }
+          rememberFromMessage(chatId, userText);
           const answer = await replyTo(chatId, userText);
           if (audioMessage && process.env.ENABLE_VOICE_REPLIES === "true") {
             try {
